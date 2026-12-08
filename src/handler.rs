@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use rust_mcp_sdk::schema::{
     schema_utils::CallToolError, CallToolRequestParams, CallToolResult, ListToolsResult,
-    PaginatedRequestParams, RpcError,
+    PaginatedRequestParams, RpcError, ToolAnnotations,
 };
 use rust_mcp_sdk::{mcp_server::ServerHandler, McpServer};
 use std::sync::Arc;
@@ -35,8 +35,19 @@ impl ServerHandler for TreesitterServerHandler {
         _request: Option<PaginatedRequestParams>,
         _runtime: Arc<dyn McpServer>,
     ) -> Result<ListToolsResult, RpcError> {
+        let mut tools = TreesitterTools::tools();
+        for tool in &mut tools {
+            if matches!(
+                tool.name.as_str(),
+                "view_code" | "code_map" | "query_pattern" | "symbol_at_line"
+            ) {
+                tool.annotations
+                    .get_or_insert_with(ToolAnnotations::default)
+                    .read_only_hint = Some(true);
+            }
+        }
         Ok(ListToolsResult {
-            tools: TreesitterTools::tools(),
+            tools,
             meta: None,
             next_cursor: None,
         })

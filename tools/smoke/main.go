@@ -86,6 +86,35 @@ func (c *client) tool(name string, args map[string]any, marker string) error {
 	return nil
 }
 
+func (c *client) checkReadOnlyTools() error {
+	raw, err := c.request("tools/list", map[string]any{})
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Annotations struct {
+				ReadOnly bool `json:"readOnlyHint"`
+			} `json:"annotations"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	readOnly := make(map[string]bool, len(result.Tools))
+	for _, tool := range result.Tools {
+		readOnly[tool.Name] = tool.Annotations.ReadOnly
+	}
+	for _, name := range []string{"view_code", "code_map", "query_pattern", "symbol_at_line"} {
+		if !readOnly[name] {
+			return fmt.Errorf("tools/list must advertise %s with readOnlyHint=true", name)
+		}
+	}
+	fmt.Println("PASS tools/list: read-only structural tools")
+	return nil
+}
+
 func run(binary, root, voxel string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -131,6 +160,9 @@ func run(binary, root, voxel string) error {
 		return err
 	}
 	if err = c.encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
+		return err
+	}
+	if err = c.checkReadOnlyTools(); err != nil {
 		return err
 	}
 	fixtures := []struct{ path, marker string }{
