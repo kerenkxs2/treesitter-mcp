@@ -116,6 +116,64 @@ fn scripting_generic_navigation_tools_use_real_ast_structure() {
 }
 
 #[test]
+fn gdscript_asset_loads_remain_imports_without_becoming_code_dependencies() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::write(root.join("project.godot"), "config_version=5\n").unwrap();
+    std::fs::copy(
+        fixture("gdscript", "math.gdscript"),
+        root.join("math.gdscript"),
+    )
+    .unwrap();
+    for asset in [
+        "surface.gdshader",
+        "scene.tscn",
+        "material.tres",
+        "image.png",
+    ] {
+        std::fs::write(root.join(asset), "resource data\n").unwrap();
+    }
+    let source = concat!(
+        "extends Node3D\n",
+        "const Math = preload(\"res://math.gdscript\")\n",
+        "const Surface = preload(\"res://surface.gdshader\")\n",
+        "const Scene = preload(\"res://scene.tscn\")\n",
+        "const Material = load(\"res://material.tres\")\n",
+        "const Image = load(\"res://image.png\")\n",
+        "func update(value: float) -> float:\n    return Math.scale(value)\n",
+    );
+    let path = root.join("main.gd");
+    std::fs::write(&path, source).unwrap();
+    let view =
+        output(view_code::execute(&json!({"file_path":path,"detail":"signatures"})).unwrap());
+    assert!(view["f"].as_str().unwrap().contains("update"), "{view}");
+    for asset in [
+        "surface.gdshader",
+        "scene.tscn",
+        "material.tres",
+        "image.png",
+    ] {
+        assert!(view["im"].as_str().unwrap().contains(asset), "{view}");
+    }
+    let language = detect_language(&path).unwrap();
+    assert_eq!(
+        dependencies::resolve_dependencies(language, source, &path, root),
+        vec![root.join("math.gdscript").canonicalize().unwrap()]
+    );
+    let context = output(
+        minimal_edit_context::execute(&json!({"file_path":path,"symbol":"update"})).unwrap(),
+    );
+    assert!(context.to_string().contains("scale"), "{context}");
+    let unsupported = view_code::execute(
+        &json!({"file_path":root.join("surface.gdshader"),"detail":"signatures"}),
+    )
+    .unwrap_err();
+    assert!(unsupported
+        .to_string()
+        .contains("Unsupported file extension"));
+}
+
+#[test]
 fn lua_assigned_and_table_functions_have_names_and_signatures() {
     let path = fixture("lua", "player.lua");
     let source = std::fs::read_to_string(path).unwrap();

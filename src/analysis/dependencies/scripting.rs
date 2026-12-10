@@ -1,6 +1,6 @@
 //! Resolve only project-local literal GDScript resource loads and Lua require modules.
 
-use crate::parser::{parse_code, scripting::import_path, Language};
+use crate::parser::{detect_language, parse_code, scripting::import_path, Language};
 use std::path::{Path, PathBuf};
 
 pub(super) fn resolve(language: Language, source: &str, file: &Path, root: &Path) -> Vec<PathBuf> {
@@ -48,7 +48,9 @@ fn visit(
         };
         if let Some(path) = candidates
             .into_iter()
-            .find(|path| path.is_file())
+            // Godot loads scenes, shaders and images through the same syntax as
+            // scripts. They remain imports, but have no scripting declarations.
+            .find(|path| path.is_file() && detect_language(path).is_ok_and(|kind| kind == language))
             .and_then(|path| path.canonicalize().ok())
         {
             if !paths.contains(&path) {
